@@ -61,6 +61,11 @@ header.hero{padding:28px 0 12px;text-align:center}
 .bar{flex:1;height:8px;border-radius:99px;background:var(--cream2);overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--mink),var(--blue));transition:width .2s}
 #nowLabel{white-space:nowrap;color:var(--seal);font-weight:600}
+.month-jump{display:flex;align-items:center;gap:7px;flex:0 0 auto;color:var(--seal);font-weight:650}
+.month-jump[hidden]{display:none}
+.month-jump select{font:inherit;font-size:1rem;min-height:44px;max-width:100%;padding:4px 9px;color:var(--seal);background:#fff;border:1px solid var(--mink);border-radius:10px}
+.month-jump select:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+@media(max-width:540px){.progress .wrap{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 8px;padding-top:5px;padding-bottom:5px}#nowLabel{overflow:hidden;text-overflow:ellipsis}.progress .bar{grid-column:1/-1;grid-row:2;width:100%}.month-jump{grid-column:2;grid-row:1;gap:4px}.month-jump select{padding-inline:5px}}
 .status{margin:18px auto;padding:14px 16px;border-radius:var(--radius);background:#fff;border:1.5px dashed var(--mink);color:var(--muted);text-align:center}
 .status.err{border-color:var(--danger);color:var(--danger);background:#fff7f5}
 .timeline{position:relative;margin:20px 0 40px;padding-left:22px}
@@ -109,13 +114,14 @@ footer{padding:20px 0 30px;text-align:center;font-size:.78rem;color:var(--muted)
     <ellipse cx="152" cy="176" rx="16" ry="9" fill="#fff" stroke="#e6d3bb" stroke-width="2"/>
   </svg>
   <h1 id="title">嘎逼的成長相簿</h1>
-  <p id="subtitle">從小小一隻到現在，一天一天長大</p>
+  <p id="subtitle">最新照片在上方，也可以選月份慢慢看</p>
 </header>
 
-<nav class="progress" aria-label="成長進度">
+<nav class="progress" aria-label="相簿月份導覽">
   <div class="wrap">
     <span id="nowLabel">載入中…</span>
-    <div class="bar" role="progressbar" aria-label="時間進度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="barFill"></i></div>
+    <div class="bar" role="progressbar" aria-label="相簿瀏覽進度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="barFill"></i></div>
+    <label id="monthJump" class="month-jump" hidden><span>跳到月份</span><select id="monthSelect"></select></label>
   </div>
 </nav>
 
@@ -144,6 +150,7 @@ footer{padding:20px 0 30px;text-align:center;font-size:.78rem;color:var(--muted)
   <div>製作日期：2026-11-14 09:03　·　GROK 輔助</div>
   <div>更新：拿掉留言功能、生日防呆、網站圖示、看照片更順</div>
   <div>修改：工程師（GROK 輔助）2026-11-29</div>
+  <div>2026-12-09：最新照片置頂、月份跳轉 ｜ AI 協作：ChatGPT 商務版</div>
 </footer>
 
 <script>
@@ -167,8 +174,8 @@ function fmtDate(d){ return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' 
 /* ---------- 照片日期：相機拍攝時間 → 檔名日期 → 上傳時間 ---------- */
 function photoDate(f){
   var t = f.imageMediaMetadata && f.imageMediaMetadata.time;
-  var m = t && /^(\d{4})[:\-](\d{2})[:\-](\d{2})[ T](\d{2}):(\d{2})/.exec(t);
-  if (m && +m[1] > 1990) return { d: new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5]), src: 'exif' };
+  var m = t && /^(\d{4})[:\-](\d{2})[:\-](\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(t);
+  if (m && +m[1] > 1990) return { d: new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)), src: 'exif' };
   m = /(20\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])/.exec(f.name || '');
   if (m) return { d: new Date(+m[1], m[2] - 1, +m[3], 12, 0), src: 'name' };
   return { d: new Date(f.createdTime), src: 'upload' };
@@ -241,12 +248,12 @@ async function loadDrive(){
   }
   return all.map(function(f){ var pd = photoDate(f); return { id: f.id, name: f.name, date: pd.d, src: pd.src }; })
             .filter(function(p){ return !isNaN(p.date); })
-            .sort(function(a, b){ return a.date - b.date || (a.name > b.name ? 1 : -1); });
+            .sort(function(a, b){ return b.date - a.date || String(b.name || '').localeCompare(String(a.name || ''), undefined, { numeric: true }) || String(a.id).localeCompare(String(b.id)); });
 }
 
 /* ---------- 時間軸 ---------- */
 function render(){
-  var tl = $('timeline'); tl.textContent = '';
+  var tl = $('timeline'), select = $('monthSelect'); tl.textContent = ''; select.textContent = ''; $('monthJump').hidden = true;
   var list = photos;
   if (loadedOk && !list.length) { status('目前沒有可顯示的照片。'); return; }
   var groups = [], key = '';
@@ -256,7 +263,9 @@ function render(){
     groups[groups.length - 1].items.push(p);
   });
   groups.forEach(function(g, gi){
-    var sec = document.createElement('section'); sec.className = 'month';
+    var sec = document.createElement('section'); sec.className = 'month'; sec.id = 'month-' + g.k;
+    var opt = document.createElement('option'); opt.value = sec.id;
+    opt.textContent = g.d.getFullYear() + ' 年 ' + (g.d.getMonth() + 1) + ' 月'; select.appendChild(opt);
     var age = ageLabel(g.d);
     sec.dataset.label = g.d.getFullYear() + ' 年 ' + (g.d.getMonth() + 1) + ' 月' + (age ? '・' + age : '');
     sec.dataset.idx = gi; sec.dataset.total = groups.length;
@@ -281,20 +290,29 @@ function render(){
     });
     sec.appendChild(grid); tl.appendChild(sec);
   });
+  $('monthJump').hidden = !groups.length;
   status('');
   updateProgress();
 }
 function updateProgress(){
   var secs = document.querySelectorAll('.month');
   if (!secs.length) { $('nowLabel').textContent = loadedOk ? '沒有照片' : '—'; return; }
-  var pick = secs[0], top = 70;
+  var pick = secs[0], top = document.querySelector('.progress').getBoundingClientRect().bottom + 12;
   for (var i = 0; i < secs.length; i++) { if (secs[i].getBoundingClientRect().top <= top) pick = secs[i]; }
   var total = +pick.dataset.total, idx = +pick.dataset.idx;
   var pct = total > 1 ? Math.round(idx / (total - 1) * 100) : 100;
   $('nowLabel').textContent = pick.dataset.label;
+  if (document.activeElement !== $('monthSelect')) $('monthSelect').value = pick.id;
   $('barFill').style.width = pct + '%';
   document.querySelector('.bar').setAttribute('aria-valuenow', pct);
 }
+$('monthSelect').addEventListener('change', function(){
+  var sec = $(this.value);
+  if (!sec) return;
+  var navHeight = document.querySelector('.progress').getBoundingClientRect().height;
+  window.scrollTo(0, Math.max(0, window.scrollY + sec.getBoundingClientRect().top - navHeight - 8));
+  updateProgress();
+});
 var ticking = false;
 window.addEventListener('scroll', function(){ if (!ticking) { ticking = true; requestAnimationFrame(function(){ ticking = false; updateProgress(); }); } }, { passive: true });
 
